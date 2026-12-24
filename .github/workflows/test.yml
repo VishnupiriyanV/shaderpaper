@@ -32,8 +32,16 @@ jobs:
           chown -R tester .
           su tester -c bin/test
 
+      - uses: actions/cache@v4
+        with:
+          path: /opt/toolchain
+          key: windows-toolchain-${{ hashFiles('bin/windows-toolchain') }}
+
       - name: Build for Windows
-        run: su tester -c bin/build-windows
+        run: |
+          mkdir -p /opt/toolchain
+          chown -R tester /opt/toolchain
+          su tester -c 'SHADERPAPER_TOOLCHAIN=/opt/toolchain bin/build-windows'
 
       - uses: actions/upload-artifact@v4
         with:

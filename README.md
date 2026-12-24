@@ -41,3 +41,7 @@ Frame rate and resolution are the two settings that save power. The wallpaper pa
 `bin/test` builds and tests; `cmake --install build --prefix ~/.local` installs it for this user.
 
 `bin/build-windows` cross-compiles the Windows version on Arch and packs it into `dist/`. It downloads a compiler, Qt, and ANGLE for that, about 1 GB unpacked, into `~/.cache/shaderpaper-windows`.
+
+## License
+
+[MIT](LICENSE). It started from the Omarchy app templates (Omacut, Monologue, and the other Omarchy apps), which are David Heinemeier Hansson's under the same license. The Windows zip also carries Qt (LGPL 3), ANGLE, and LLVM's runtime, with their licenses in its `licenses` folder.

@@ -53,8 +53,8 @@ Check 'is off at first' ((Run '--service', 'is-active').text -eq 'inactive')
 $env:OMARCHY_LOOK_SCREENSHOT = Join-Path $Shots 'app.png'
 $env:OMARCHY_LOOK_KEYS = 'Ctrl+Return'
 $env:OMARCHY_LOOK_DELAY_MS = '12000'
-$app = Start-Process (Join-Path $App 'shaderpaper.exe') -PassThru
-Check 'the app closes by itself' ($app.WaitForExit(60000))
+$opened = Start-Process (Join-Path $App 'shaderpaper.exe') -PassThru
+Check 'the app closes by itself' ($opened.WaitForExit(60000))
 $env:OMARCHY_LOOK_SCREENSHOT = $null
 Check 'the app saved its window' (Test-Path (Join-Path $Shots 'app.png'))
 Check 'the app started the wallpaper' ((Run '--service', 'is-active').text -eq 'active')
