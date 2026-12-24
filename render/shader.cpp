@@ -1,5 +1,7 @@
 #include "shader.h"
 
+#include <GLES2/gl2ext.h>
+
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <random>
 #include <vector>
@@ -226,7 +229,11 @@ void Canvas::draw(const Shader &shader, double time, float rate, GLuint target) 
     lastTime = time;
     const time_t clock = std::time(nullptr);
     std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &clock);
+#else
     localtime_r(&clock, &local);
+#endif
     glViewport(0, 0, width, height);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -275,11 +282,43 @@ void Canvas::draw(const Shader &shader, double time, float rate, GLuint target) 
     ++frame;
 }
 
+namespace {
+
+#ifdef _WIN32
+// Times frames on the GPU itself, so that other programs keeping it busy
+// don't count. Left at -1 where the driver can't.
+class GpuTimer {
+public:
+    GpuTimer() {
+        if (!strstr(reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS)), "GL_EXT_disjoint_timer_query"))
+            return;
+        m_result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+        if (m_result)
+            glGenQueries(1, &m_query);
+    }
+    void begin() {
+        if (m_query)
+            glBeginQuery(GL_TIME_ELAPSED_EXT, m_query);
+    }
+    void end() {
+        if (!m_query)
+            return;
+        glEndQuery(GL_TIME_ELAPSED_EXT);
+        GLuint64 spent = 0;
+        m_result(m_query, GL_QUERY_RESULT, &spent);
+        m_total = std::max(m_total, 0.0) + double(spent) / 1e6;
+    }
+    double total() const { return m_total; }
+
+private:
+    PFNGLGETQUERYOBJECTUI64VEXTPROC m_result = nullptr;
+    GLuint m_query = 0;
+    double m_total = -1;
+};
+#else
 // The time the GPU has spent drawing for this process, in milliseconds, from
 // the driver's own count, or -1 where the driver keeps none. Unlike the clock
 // on the wall, it doesn't grow when other programs keep the GPU busy.
-namespace {
-
 double gpuTime() {
     double most = -1;
     for (const QString &fd : QDir("/proc/self/fdinfo").entryList(QDir::Files)) {
@@ -292,6 +331,17 @@ double gpuTime() {
     }
     return most;
 }
+
+class GpuTimer {
+public:
+    void begin() { m_start = m_start < 0 ? gpuTime() : m_start; }
+    void end() { m_total = m_start < 0 ? -1 : gpuTime() - m_start; }
+    double total() const { return m_total; }
+
+private:
+    double m_start = -1, m_total = -1;
+};
+#endif
 
 } // namespace
 
@@ -311,17 +361,19 @@ int check(const QJsonObject &json, int width, int height) {
     // The first frames pay for the driver's own compile, so time later ones.
     std::vector<double> spent;
     const double begin = now();
-    double busy = -1;
+    GpuTimer timer;
     for (int i = 0; i < 60 && (i < 4 || now() - begin < 1.0); ++i) {
-        if (i == 2)
-            busy = gpuTime();
+        if (i >= 2)
+            timer.begin();
         const double start = now();
         canvas.draw(shader, i / 30.0, 30, target);
         glFinish();
         if (i >= 2)
+            timer.end();
+        if (i >= 2)
             spent.push_back((now() - start) * 1000);
     }
-    busy = busy < 0 ? 0 : (gpuTime() - busy) / double(spent.size());
+    const double busy = timer.total() / double(spent.size());
     std::sort(spent.begin(), spent.end());
     glBindFramebuffer(GL_FRAMEBUFFER, target);
     unsigned char pixel[4];

@@ -24,7 +24,8 @@ class Backend : public QObject {
     Q_PROPERTY(double load READ load NOTIFY resultChanged)
 
 public:
-    // Tests pass temp directories, a fake renderer and a fake systemctl.
+    // Tests pass temp directories, a fake renderer and a fake systemctl. On
+    // Windows there is no systemctl: the renderer looks after itself.
     struct Paths {
         QString data, config, renderer, systemctl;
     };
@@ -64,6 +65,9 @@ public:
     // What each pass reads once "auto" is replaced with a guess.
     static QVariantMap resolvedChannels(const QVariantMap &passes, const QVariantMap &channels);
 
+    // The nearest name that can be a file on Linux and on Windows.
+    static QString fileName(const QString &wanted);
+
 signals:
     void libraryChanged();
     void loaded();
@@ -78,7 +82,12 @@ signals:
 private:
     using Done = std::function<void(int code, const QByteArray &out, const QByteArray &err)>;
     void start(const QString &program, const QStringList &arguments, int timeout, Done done);
-    void systemctl(const QStringList &arguments, Done done = {});
+    // Asks for "stop", "restart", "enable", "disable", "is-active" or
+    // "is-enabled" of the live wallpaper.
+    void service(const QString &verb, Done done);
+    // Runs a systemctl command that may fail without harm.
+    void systemd(const QStringList &arguments, std::function<void()> then);
+    void prepareService(std::function<void()> then);
     void refreshLibrary();
     void refreshService();
     void setBusy(bool busy);

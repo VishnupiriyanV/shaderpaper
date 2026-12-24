@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(shaderpaper LANGUAGES C CXX)
+project(shaderpaper VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -23,6 +23,29 @@ target_compile_options(shaderpaper_core PUBLIC -Wall -Wextra)
 
 add_executable(shaderpaper src/main.cpp src/resources.qrc)
 target_link_libraries(shaderpaper PRIVATE shaderpaper_core)
+
+if(WIN32)
+  enable_language(RC)
+  set_target_properties(shaderpaper PROPERTIES WIN32_EXECUTABLE ON)
+  target_sources(shaderpaper PRIVATE windows/shaderpaper.rc)
+
+  # The wallpaper itself: a window behind the desktop icons, drawn by ANGLE.
+  add_executable(shaderpaper-render WIN32 render/windows.cpp render/shader.cpp render/shader.h windows/shaderpaper.rc)
+  target_compile_definitions(shaderpaper-render PRIVATE UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+  target_include_directories(shaderpaper-render PRIVATE ${ANGLE_ROOT}/include)
+  target_link_libraries(shaderpaper-render PRIVATE Qt6::Core ${ANGLE_ROOT}/lib/libEGL.a ${ANGLE_ROOT}/lib/libGLESv2.a
+    dwmapi wtsapi32 shell32 advapi32 user32)
+  target_compile_options(shaderpaper-render PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+
+  add_executable(shaderpaper-battery render/battery_windows.cpp windows/shaderpaper.rc)
+  target_compile_definitions(shaderpaper-battery PRIVATE UNICODE NOMINMAX _WIN32_WINNT=0x0A00)
+  target_compile_options(shaderpaper-battery PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+  target_link_libraries(shaderpaper-battery PRIVATE powrprof -static)
+  # bin/build-windows gathers these and what they need into a zip.
+  return()
+endif()
+
+find_package(Qt6 REQUIRED COMPONENTS Test)
 
 # The wallpaper itself: a small Wayland client, apart from the app.
 find_package(PkgConfig REQUIRED)
@@ -47,8 +70,8 @@ target_compile_options(shaderpaper-render PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wal
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
-add_executable(shaderpaper_tests tests/shaderpaper_tests.cpp src/resources.qrc)
-target_link_libraries(shaderpaper_tests PRIVATE shaderpaper_core Qt6::Test)
+add_executable(shaderpaper_tests tests/shaderpaper_tests.cpp render/shader.cpp src/resources.qrc)
+target_link_libraries(shaderpaper_tests PRIVATE shaderpaper_core Qt6::Test PkgConfig::WAYLAND)
 add_test(NAME shaderpaper_tests COMMAND shaderpaper_tests)
 set_tests_properties(shaderpaper_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

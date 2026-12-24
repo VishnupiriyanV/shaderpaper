@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "../render/shader.h"
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -203,6 +204,42 @@ private slots:
         QCOMPARE(backend.passes().value("Image").toString(), QString("code"));
         QCOMPARE(backend.channels().value("Image").toList(), (QVariantList{"auto", "noise", "auto", "auto"}));
         QCOMPARE(backend.fps(), 60);
+    }
+
+    void namesFitWindowsToo() {
+        QCOMPARE(Backend::fileName("a/b"), QString("a-b"));
+        QCOMPARE(Backend::fileName(" ..Sea: \"waves\"? . "), QString("Sea- -waves--"));
+        QCOMPARE(Backend::fileName("a\\b"), QString("a-b"));
+        QCOMPARE(Backend::fileName("con"), QString("_con"));
+        QCOMPARE(Backend::fileName("Lpt1.old"), QString("_Lpt1.old"));
+        QCOMPARE(Backend::fileName("Console"), QString("Console"));
+        QCOMPARE(Backend::fileName("..."), QString());
+    }
+
+    void asksTheRendererWhereThereIsNoSystemd() {
+        QTemporaryDir dir;
+        Backend::Paths paths = fakePaths(dir.path(), "echo \"$1 $2\" >> '" + dir.path().toUtf8() + "/calls'; echo '{\"ms\":10}'");
+        paths.systemctl.clear();
+        Backend backend(paths);
+        backend.apply(100, 100);
+        QTRY_VERIFY(!backend.busy());
+        QCOMPARE(backend.load(), 0.3);
+        QFile calls(dir.filePath("calls"));
+        QVERIFY(calls.open(QIODevice::ReadOnly));
+        QVERIFY(calls.readAll().contains("--service restart"));
+        QVERIFY(!QFile::exists(dir.filePath("config")));
+    }
+
+    void namesThePlaceOfAnError_data() {
+        QTest::addColumn<QString>("log");
+        QTest::newRow("Mesa") << "2:3(12): error: oops";
+        QTest::newRow("ANGLE") << "ERROR: 2:3: error: oops";
+    }
+
+    void namesThePlaceOfAnError() {
+        QFETCH(QString, log);
+        QCOMPARE(readable(log, "Buffer A"), QString("Buffer A line 3: error: oops"));
+        QCOMPARE(readable(log.replace("2:3", "1:3"), "Image"), QString("Common line 3: error: oops"));
     }
 
     void guessesTheChannels() {

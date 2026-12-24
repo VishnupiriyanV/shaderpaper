@@ -1,0 +1,6 @@
+Shaderpaper uses Qt 6 under the GNU Lesser General Public License, version 3:
+https://www.gnu.org/licenses/lgpl-3.0.html
+
+Qt is loaded from the separate Qt6*.dll files in this folder, which you may
+replace with your own build. The source is at https://download.qt.io/official_releases/qt/
+and https://code.qt.io.

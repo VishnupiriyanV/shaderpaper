@@ -1,0 +1,52 @@
+#!/bin/bash
+# Cross-compiles for Windows and packs dist/shaderpaper-windows-x64.zip.
+# Needs this system's own Qt to be the version bin/windows-toolchain fetches.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+export SHADERPAPER_TOOLCHAIN="${SHADERPAPER_TOOLCHAIN:-${XDG_CACHE_HOME:-$HOME/.cache}/shaderpaper-windows}"
+tools=$SHADERPAPER_TOOLCHAIN
+"$root/bin/windows-toolchain"
+
+cmake -S "$root" -B "$root/build-windows" -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=/usr \
+  -DCMAKE_TOOLCHAIN_FILE="$root/windows/toolchain.cmake" >/dev/null
+cmake --build "$root/build-windows" -j"${JOBS:-$(nproc)}"
+
+out=$root/dist/Shaderpaper
+rm -rf "$out"
+mkdir -p "$out"/{platforms,styles,imageformats,iconengines,qml/QtQuick/Controls,licenses}
+cp "$root"/build-windows/shaderpaper{,-render,-battery}.exe "$tools"/electron/{libEGL,libGLESv2,d3dcompiler_47}.dll "$out"
+plugins=$tools/qt/plugins
+cp "$plugins"/platforms/{qwindows,qoffscreen}.dll "$out/platforms"
+cp "$plugins"/styles/qmodernwindowsstyle.dll "$out/styles"
+cp "$plugins"/imageformats/qsvg.dll "$out/imageformats"
+cp "$plugins"/iconengines/qsvgicon.dll "$out/iconengines"
+# Only what Main.qml imports, and what that imports in turn.
+qml=$tools/qt/qml
+cp -r "$qml/QtQml" "$out/qml/"
+for file in "$qml"/QtQuick/*; do [[ -f $file ]] && cp "$file" "$out/qml/QtQuick/"; done
+cp -r "$qml"/QtQuick/{Layouts,Templates,Window,Effects,Shapes} "$out/qml/QtQuick/"
+for file in "$qml"/QtQuick/Controls/*; do [[ -f $file ]] && cp "$file" "$out/qml/QtQuick/Controls/"; done
+cp -r "$qml"/QtQuick/Controls/{Basic,Material,impl} "$out/qml/QtQuick/Controls/"
+find "$out/qml" \( -name '*.qmltypes' -o -name '*.pdb' -o -name '*.debug' \) -delete
+printf '[Paths]\nPrefix = .\nPlugins = .\nQmlImports = qml\n' >"$out/qt.conf"
+
+# Every DLL those load, from Qt or the compiler, until nothing new turns up.
+while :; do
+  added=0
+  while read -r name; do
+    [[ -e $out/$name ]] && continue
+    for folder in "$tools/qt/bin" "$tools/llvm/x86_64-w64-mingw32/bin"; do
+      [[ -e $folder/$name ]] && cp "$folder/$name" "$out/" && added=1 && break
+    done
+  done < <(find "$out" \( -name '*.dll' -o -name '*.exe' \) -print0 | xargs -0 "$tools/llvm/bin/llvm-readobj" --coff-imports | sed -n 's/^  Name: //p' | sort -u)
+  ((added)) || break
+done
+"$tools/llvm/bin/llvm-strip" "$out"/shaderpaper*.exe
+
+cp "$root/LICENSE" "$out/licenses/Shaderpaper.txt"
+cp "$tools/electron/LICENSES.chromium.html" "$out/licenses/ANGLE and Chromium.html"
+cp "$tools/llvm/LICENSE.TXT" "$out/licenses/LLVM.txt"
+cp "$root/windows/Qt.txt" "$out/licenses/Qt.txt"
+(cd "$root/dist" && rm -f shaderpaper-windows-x64.zip && bsdtar -a -cf shaderpaper-windows-x64.zip Shaderpaper)
+echo "Packed dist/shaderpaper-windows-x64.zip"

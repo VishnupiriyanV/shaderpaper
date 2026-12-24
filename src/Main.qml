@@ -172,7 +172,7 @@ ApplicationWindow {
                                 TextArea {
                                     id: editor
                                     objectName: "editor " + page.modelData
-                                    font.family: "monospace"
+                                    font.family: Qt.platform.os === "windows" ? "Consolas" : "monospace"
                                     font.pixelSize: 13
                                     textFormat: TextEdit.PlainText
                                     wrapMode: TextEdit.NoWrap

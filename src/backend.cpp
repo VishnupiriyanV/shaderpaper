@@ -20,7 +20,11 @@ const QString kUnit = "shaderpaper.service";
 Backend::Paths Backend::defaultPaths() {
     return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/shaderpaper",
             QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation),
+#ifdef Q_OS_WIN
+            QCoreApplication::applicationDirPath() + "/shaderpaper-render.exe", {}};
+#else
             QCoreApplication::applicationDirPath() + "/shaderpaper-render", "systemctl"};
+#endif
 }
 
 Backend::Backend(const Paths &paths, QObject *parent) : QObject(parent), m_paths(paths) {
@@ -101,13 +105,21 @@ void Backend::create() {
     emit loaded();
 }
 
+QString Backend::fileName(const QString &wanted) {
+    static const QRegularExpression forbidden(R"([<>:"/\\|?*\x00-\x1f])");
+    static const QRegularExpression device("^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\.|$)",
+                                           QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression ends("^[. ]+|[. ]+$");
+    QString name = wanted.simplified().replace(forbidden, "-").left(80).remove(ends);
+    // Windows reads these as devices, whatever follows the dot.
+    if (device.match(name).hasMatch())
+        name.prepend('_');
+    return name;
+}
+
 bool Backend::rename(const QString &wanted) {
     // The name is also the file's name.
-    QString name = wanted.simplified();
-    name.replace('/', '-');
-    while (name.startsWith('.'))
-        name.remove(0, 1);
-    name = name.left(80);
+    const QString name = fileName(wanted);
     if (name == m_name)
         return true;
     if (name.isEmpty() || m_name.isEmpty() || QFile::exists(file(name)) || !save()
@@ -257,22 +269,39 @@ void Backend::start(const QString &program, const QStringList &arguments, int ti
     process->start(program, arguments);
 }
 
-void Backend::systemctl(const QStringList &arguments, Done done) {
-    start(m_paths.systemctl, QStringList{"--user"} + arguments, 15000, std::move(done));
+void Backend::service(const QString &verb, Done done) {
+    if (m_paths.systemctl.isEmpty())
+        start(m_paths.renderer, {"--service", verb, active()}, 15000, std::move(done));
+    else
+        start(m_paths.systemctl, {"--user", verb, kUnit}, 15000, std::move(done));
+}
+
+void Backend::systemd(const QStringList &arguments, std::function<void()> then) {
+    start(m_paths.systemctl, QStringList{"--user"} + arguments, 15000,
+          [then](int, const QByteArray &, const QByteArray &) { then(); });
+}
+
+void Backend::prepareService(std::function<void()> then) {
+    if (m_paths.systemctl.isEmpty())
+        return then();
+    // Trying several shaders in a row isn't the service crashing.
+    systemd({"daemon-reload"}, [=, this] { systemd({"reset-failed", kUnit}, then); });
 }
 
 void Backend::refreshService() {
-    systemctl({"is-active", kUnit}, [this](int, const QByteArray &out, const QByteArray &) {
+    service("is-active", [this](int, const QByteArray &out, const QByteArray &) {
         m_running = out.trimmed() == "active";
         emit runningChanged();
     });
-    systemctl({"is-enabled", kUnit}, [this](int, const QByteArray &out, const QByteArray &) {
+    service("is-enabled", [this](int, const QByteArray &out, const QByteArray &) {
         m_atLogin = out.trimmed() == "enabled";
         emit atLoginChanged();
     });
 }
 
 bool Backend::writeUnit() {
+    if (m_paths.systemctl.isEmpty())
+        return true;
     const QString folder = m_paths.config + "/systemd/user";
     QDir().mkpath(folder);
     QSaveFile unit(folder + "/" + kUnit);
@@ -293,8 +322,8 @@ bool Backend::writeUnit() {
 void Backend::setAtLogin(bool on) {
     if (on == m_atLogin || (on && !writeUnit()))
         return;
-    systemctl({"daemon-reload"}, [this, on](int, const QByteArray &, const QByteArray &) {
-        systemctl({on ? "enable" : "disable", kUnit}, [this](int code, const QByteArray &, const QByteArray &err) {
+    prepareService([this, on] {
+        service(on ? "enable" : "disable", [this](int code, const QByteArray &, const QByteArray &err) {
             if (code)
                 setResult(QString::fromUtf8(err).trimmed(), m_load);
             refreshService();
@@ -319,7 +348,7 @@ void Backend::apply(int width, int height) {
     setResult({}, -1);
     const QStringList arguments{"--check", candidate, QString::number(qRound(width * m_scale)),
                                 QString::number(qRound(height * m_scale))};
-    start(m_paths.renderer, arguments, 20000, [=](int code, const QByteArray &out, const QByteArray &err) {
+    start(m_paths.renderer, arguments, 20000, [=, this](int code, const QByteArray &out, const QByteArray &err) {
         QFile::remove(candidate);
         if (code) {
             QStringList lines = QString::fromUtf8(err).split('\n', Qt::SkipEmptyParts);
@@ -333,19 +362,16 @@ void Backend::apply(int width, int height) {
             setBusy(false);
             return;
         }
-        systemctl({"daemon-reload"}, [=](int, const QByteArray &, const QByteArray &) {
-            // Trying several shaders in a row isn't the service crashing.
-            systemctl({"reset-failed", kUnit}, [=](int, const QByteArray &, const QByteArray &) {
-                systemctl({"restart", kUnit}, [=](int code, const QByteArray &, const QByteArray &err) {
-                    setResult(code ? QString::fromUtf8(err).trimmed() : QString(), code ? -1 : load);
-                    setBusy(false);
-                    refreshService();
-                });
+        prepareService([=, this] {
+            service("restart", [=, this](int code, const QByteArray &, const QByteArray &err) {
+                setResult(code ? QString::fromUtf8(err).trimmed() : QString(), code ? -1 : load);
+                setBusy(false);
+                refreshService();
             });
         });
     });
 }
 
 void Backend::stop() {
-    systemctl({"stop", kUnit}, [this](int, const QByteArray &, const QByteArray &) { refreshService(); });
+    service("stop", [this](int, const QByteArray &, const QByteArray &) { refreshService(); });
 }

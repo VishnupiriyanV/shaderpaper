@@ -1,0 +1,57 @@
+#!/bin/bash
+# Downloads what bin/build-windows needs into ~/.cache/shaderpaper-windows:
+# a compiler, Qt for Windows, and ANGLE (OpenGL ES on Direct3D, as in Chrome).
+# Everything is checked against a pinned checksum, so any mirror will do.
+set -euo pipefail
+
+dir="${SHADERPAPER_TOOLCHAIN:-${XDG_CACHE_HOME:-$HOME/.cache}/shaderpaper-windows}"
+mirrors=(https://mirrors.dotsrc.org/qtproject https://mirrors.20i.com/pub/qt.io https://download.qt.io)
+qt=online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_llvm_mingw/qt.qt6.6121.win64_llvm_mingw/6.12.1-0-202611180427
+built=Windows-Windows_11_24H2-Clang-Windows-Windows_11_24H2-X86_64.7z
+github=https://github.com
+mkdir -p "$dir"
+cd "$dir"
+
+# fetch FOLDER SHA256 STRIP URL... unpacks the first URL that delivers.
+fetch() {
+  local folder=$1 sum=$2 strip=$3 url file
+  shift 3
+  [[ -f .done-$sum ]] && return
+  file=$(mktemp -p "$dir" download.XXXXXX)
+  for url in "$@"; do
+    curl -fsSL --retry 2 --speed-limit 100000 --speed-time 15 -o "$file" "$url" || continue
+    if [[ $(sha256sum <"$file") == "$sum  -" ]]; then
+      mkdir -p "$folder"
+      bsdtar xf "$file" -C "$folder" --strip-components "$strip"
+      rm "$file"
+      touch ".done-$sum"
+      echo "Fetched ${url##*/}"
+      return
+    fi
+    echo "Wrong checksum: $url" >&2
+  done
+  rm -f "$file"
+  echo "Could not download ${1##*/}" >&2
+  return 1
+}
+
+qtArchive() { fetch qt "$2" 0 "${mirrors[@]/%//$qt$1-$built}"; }
+
+jobs=()
+fetch llvm 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be 1 \
+  $github/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz & jobs+=($!)
+fetch electron 8fb1d3647eb17f7eecaa8e1711ff1f2febdf7dd3eb89af76a32a258618727e13 0 \
+  $github/electron/electron/releases/download/v32.3.3/electron-v32.3.3-win32-x64.zip & jobs+=($!)
+qtArchive qtbase 8739227d324c4df3d8c3dcbe9c12fd22123ff16979e0e375050c7c2a4402482a & jobs+=($!)
+qtArchive qtdeclarative 6a735059bf418e9ec155037dae268fbb2d22a8716e2f17f85bdd367730c1f728 & jobs+=($!)
+qtArchive qtsvg 9b3981ef38956bdf462e6dd6e351315b9870f993dbb71aafbe97b355fedaf27c & jobs+=($!)
+for job in "${jobs[@]}"; do wait "$job"; done
+
+# ANGLE ships without headers or import libraries: the system's headers are
+# the same Khronos ones, and the libraries follow from the DLLs.
+mkdir -p angle/include angle/lib
+for name in EGL GLES2 GLES3 KHR; do cp -r "/usr/include/$name" angle/include/; done
+for name in libEGL libGLESv2; do
+  llvm/bin/gendef - "electron/$name.dll" >"angle/lib/$name.def" 2>/dev/null
+  llvm/bin/x86_64-w64-mingw32-dlltool -d "angle/lib/$name.def" -D "$name.dll" -l "angle/lib/$name.a"
+done
