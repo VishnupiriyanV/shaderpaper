@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Shaderpaper
+Comment=Use Shadertoy code as a live wallpaper
+Comment[da]=Brug kode fra Shadertoy som levende baggrund
+Exec=shaderpaper
+Icon=shaderpaper
+Terminal=false
+Categories=Utility;
+StartupWMClass=shaderpaper

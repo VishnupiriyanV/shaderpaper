@@ -1,0 +1,10 @@
+{
+  "name": "broken",
+  "passes": {
+    "Common": "float ok;\n",
+    "Image": "void mainImage(out vec4 o, vec2 u)\n{\n  o = vec4(oops);\n}\n"
+  },
+  "channels": {},
+  "fps": 30,
+  "scale": 0.5
+}

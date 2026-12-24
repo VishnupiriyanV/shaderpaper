@@ -1,0 +1,65 @@
+#!/bin/bash
+# Measures what the live wallpaper costs on battery: the whole laptop's power
+# draw with it off, on, on, off, so a slow drift cancels out. Takes 4 minutes,
+# because a battery's gauge lags behind by several seconds.
+set -euo pipefail
+
+unit=shaderpaper.service
+leg=60 settle=20
+
+battery=""
+for supply in /sys/class/power_supply/BAT*; do
+  [[ -r $supply/status ]] && battery=$supply && break
+done
+[[ -n $battery ]] || { echo "No battery found" >&2; exit 1; }
+[[ $(<"$battery/status") == Discharging ]] || { echo "Unplug the charger first, then run this again." >&2; exit 1; }
+[[ -f ${XDG_DATA_HOME:-$HOME/.local/share}/shaderpaper/active.json ]] ||
+  { echo "Set a shader as wallpaper first, then run this again." >&2; exit 1; }
+
+was=$(systemctl --user is-active "$unit" || true)
+restore() { if [[ $was == active ]]; then systemctl --user start "$unit"; else systemctl --user stop "$unit"; fi; }
+trap restore EXIT
+trap 'exit 1' INT TERM
+
+# Microwatts now, from whichever pair of numbers this battery reports.
+draw() {
+  if [[ -r $battery/power_now ]]; then
+    cat "$battery/power_now"
+  else
+    echo $(($(<"$battery/current_now") * $(<"$battery/voltage_now") / 1000000))
+  fi
+}
+
+measure() {
+  local sum=0 count=0 end
+  sleep "$settle"
+  end=$((SECONDS + leg - settle))
+  while ((SECONDS < end)); do
+    [[ $(<"$battery/status") == Discharging ]] || { echo "The charger was plugged in; stopping." >&2; exit 1; }
+    sum=$((sum + $(draw))) count=$((count + 1))
+    sleep 1
+  done
+  echo $((sum / count))
+}
+
+echo "Show an empty workspace and leave the laptop alone for 4 minutes."
+off=() on=()
+for state in off on on off; do
+  if [[ $state == on ]]; then systemctl --user start "$unit"; else systemctl --user stop "$unit"; fi
+  power=$(measure)
+  if [[ $state == on ]]; then on+=("$power"); else off+=("$power"); fi
+  awk -v s="$state" -v p="$power" 'BEGIN { printf "  wallpaper %-3s  %.2f W\n", s, p / 1e6 }'
+done
+
+if [[ -r $battery/energy_full ]]; then
+  full=$(<"$battery/energy_full")
+else
+  full=$(($(<"$battery/charge_full") * $(<"$battery/voltage_min_design") / 1000000))
+fi
+awk -v a="${off[0]}" -v b="${off[1]}" -v c="${on[0]}" -v d="${on[1]}" -v full="$full" 'BEGIN {
+  off = (a + b) / 2; on = (c + d) / 2; extra = on - off
+  spread = (a > b ? a - b : b - a); other = (c > d ? c - d : d - c); if (other > spread) spread = other
+  printf "\nExtra power: %.2f W (legs of the same kind differed by up to %.2f W)\n", extra / 1e6, spread / 1e6
+  printf "Full charge at this idle draw: %.1f h without, %.1f h with the wallpaper\n", full / off, full / on
+  if (spread > extra) print "The difference is within the noise. Run it again with nothing else open."
+}'

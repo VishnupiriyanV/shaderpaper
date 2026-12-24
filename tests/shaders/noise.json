@@ -1,0 +1,13 @@
+{
+  "name": "noise",
+  "passes": {
+    "Image": "void mainImage(out vec4 o, vec2 u){ vec4 a=texture(iChannel0,u/256.); vec4 b=texture(iChannel0,(u+vec2(37,17))/256.); o=vec4(a.r==b.g?1.:0., a.g, iChannelResolution[0].x/256.,1); }"
+  },
+  "channels": {
+    "Image": [
+      "noise"
+    ]
+  },
+  "fps": 30,
+  "scale": 0.5
+}
