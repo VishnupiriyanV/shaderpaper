@@ -68,11 +68,14 @@ Check 'moves' ((Differ $first $second) -gt 0.3) (Differ $first $second)
 
 # A maximized window hides the wallpaper, so it should stop drawing.
 $before = Processor; Start-Sleep 5; $busy = (Processor) - $before
-$code = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.WindowState = "Maximized"; [Windows.Forms.Application]::Run($f)'
+$code = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.WindowState = "Maximized"; $f.Add_Shown({ New-Item "$env:TEMP\sp-shown" -Force }); [Windows.Forms.Application]::Run($f)'
 # Encoded, or the quotes are lost on the way.
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
 $form = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
-Start-Sleep 8
+# A slow machine takes its time to open it.
+for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:TEMP\sp-shown"); $i++) { Start-Sleep 1 }
+Check 'the maximized window opened' (Test-Path "$env:TEMP\sp-shown")
+Start-Sleep 3
 Shoot 'covered' | Out-Null
 $before = Processor; Start-Sleep 5; $idle = (Processor) - $before
 Check 'pauses under a maximized window' ($idle -lt $busy / 4) "($busy s drawing, $idle s covered)"
