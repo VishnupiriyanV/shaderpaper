@@ -110,3 +110,6 @@ $battery = & (Join-Path $App 'shaderpaper-battery.exe') | Out-String
 Check 'the battery test refuses without a battery' ($LASTEXITCODE -eq 1 -and $battery -match 'battery|charger') $battery
 
 if ($script:failed) { Write-Host "$script:failed failed"; exit 1 }
+
+# The last check above leaves its own exit code behind.
+exit 0
