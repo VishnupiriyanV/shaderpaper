@@ -208,13 +208,13 @@ bool Wallpaper::open() {
             screen->window = CreateWindowExW(desktop.icons ? WS_EX_LAYERED : 0, L"ShaderpaperScreen", L"Shaderpaper",
                                              WS_POPUP, 0, 0, width, height, nullptr, nullptr, GetModuleHandleW(nullptr),
                                              nullptr);
-            if (desktop.icons)
-                SetLayeredWindowAttributes(screen->window, 0, 255, LWA_ALPHA);
             SetWindowLongPtrW(screen->window, GWL_STYLE, WS_CHILD | WS_DISABLED);
             if (!SetParent(screen->window, desktop.parent)) {
                 close();
                 return false;
             }
+            if (desktop.icons)
+                SetLayeredWindowAttributes(screen->window, 0, 255, LWA_ALPHA);
             SetWindowPos(screen->window, desktop.icons ? desktop.icons : HWND_TOP, corner.x, corner.y, width, height,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
             // Explorer's own wallpaper layer belongs below this one.
@@ -222,7 +222,10 @@ bool Wallpaper::open() {
                 if (const HWND worker = FindWindowExW(desktop.parent, nullptr, L"WorkerW", nullptr))
                     SetWindowPos(worker, screen->window, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
         }
-        screen->egl = eglCreateWindowSurface(egl.display, egl.config, screen->window, nullptr);
+        // That desktop also ignores what an ordinary swap chain shows: frames
+        // only appear on it when they arrive through DirectComposition.
+        const EGLint composed[] = {EGL_DIRECT_COMPOSITION_ANGLE, desktop.icons ? EGL_TRUE : EGL_FALSE, EGL_NONE};
+        screen->egl = eglCreateWindowSurface(egl.display, egl.config, screen->window, composed);
         if (screen->egl == EGL_NO_SURFACE) {
             close();
             return false;
