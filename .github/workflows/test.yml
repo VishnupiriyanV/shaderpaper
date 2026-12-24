@@ -4,45 +4,64 @@ on:
   pull_request:
   push:
     branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Build and test
+  linux:
+    name: Linux build and test, Windows build
     runs-on: ubuntu-latest
-    # The app ships as an Arch package built against Arch's Qt, so it's tested there.
+    # The app follows Arch's Qt, so it's built and tested there.
     container: archlinux:latest
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install git for the checkout
-        run: pacman -Syu --noconfirm --needed git
+      - name: Install what the build needs
+        run: |
+          pacman -Syu --noconfirm --needed git base-devel cmake libarchive mesa libglvnd wayland wayland-protocols \
+            qt6-base qt6-declarative qt6-svg ttf-dejavu
 
       - uses: actions/checkout@v4
 
-      - name: Install the package's dependencies
-        # The package lives in omarchy-pkgs, so its PKGBUILD is the one list of what the app needs and CI reads it rather than keeping a copy.
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"
-          source "$RUNNER_TEMP/PKGBUILD"
-          deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
-          pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
-
-      - name: Set up a user and a locale like a desktop's
-        # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
+      - name: Build and test on Linux
         run: |
           useradd -m tester
-          groupadd other
-          usermod -aG other tester
           chown -R tester .
-          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
-          locale-gen
+          su tester -c bin/test
 
-      - name: Build
-        run: su tester -c bin/build
+      - name: Build for Windows
+        run: su tester -c bin/build-windows
 
-      - name: Test
-        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaderpaper-windows-x64
+          path: dist/Shaderpaper
+          if-no-files-found: error
+
+  windows:
+    name: Test on ${{ matrix.os }}
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        # The desktop's layers changed in between: 2022 has the old layout, 2025 the new one.
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: shaderpaper-windows-x64
+          path: app
+      - name: Try it on the desktop
+        shell: pwsh
+        timeout-minutes: 10
+        run: tests/windows.ps1 "$PWD/app" "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots

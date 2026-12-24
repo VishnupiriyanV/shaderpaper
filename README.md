@@ -1,6 +1,16 @@
 # Shaderpaper
 
-Paste code from [Shadertoy](https://www.shadertoy.com/) and it becomes your live wallpaper on Omarchy (Hyprland).
+Paste code from [Shadertoy](https://www.shadertoy.com/) and it becomes your live wallpaper, on Windows 10 and 11 and on Omarchy (Hyprland).
+
+![Shaderpaper with its sample shader](share/screenshot.png)
+
+## Install
+
+**Windows:** download `shaderpaper-windows-x64.zip` from [Releases](https://github.com/VishnupiriyanV/shaderpaper/releases), unpack it where it can stay, and run `shaderpaper.exe`. The app isn't signed, so Windows may warn about it the first time.
+
+**Omarchy, Arch with Hyprland:** see [Build](#build).
+
+## Use
 
 1. Copy the code of a shader's **Image** tab into the Image tab here. If it has Common or Buffer tabs, copy those too.
 2. Press Ctrl+Enter.
@@ -22,10 +32,12 @@ Not supported: textures other than noise, cubemaps, video, sound, keyboard, mous
 
 ## Battery
 
-The wallpaper runs on the integrated GPU, and pauses under a fullscreen window. Frame rate and resolution are the two settings that save power.
+Frame rate and resolution are the two settings that save power. The wallpaper pauses under a fullscreen window, and on Windows also under a maximized one and while the screen is locked or off. On Linux it runs on the integrated GPU.
 
-`shaderpaper-battery` measures the real cost on battery, in 4 minutes.
+`shaderpaper-battery` (`shaderpaper-battery.exe` on Windows) measures the real cost on battery, in 4 minutes.
 
 ## Build
 
 `bin/test` builds and tests; `cmake --install build --prefix ~/.local` installs it for this user.
+
+`bin/build-windows` cross-compiles the Windows version on Arch and packs it into `dist/`. It downloads a compiler, Qt, and ANGLE for that, about 1 GB unpacked, into `~/.cache/shaderpaper-windows`.
